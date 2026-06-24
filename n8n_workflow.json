@@ -1,0 +1,584 @@
+{
+  "name": "Kalpi AI - X Engagement Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 10,
+        "resource": "userTimeline",
+        "userId": "={{ $env.MONITORED_TWITTER_HANDLE }}"
+      },
+      "id": "fetch-tweets",
+      "name": "Fetch Tweets",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ],
+      "credentials": {
+        "twitterApi": {
+          "id": "twitter-credentials",
+          "name": "Twitter API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-duplicate",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "isNotEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-duplicates",
+      "name": "Check for Duplicates",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if tweet already processed\nconst tweetId = $input.item.json.id;\nconst Airtable = require('airtable');\nconst base = new Airtable({apiKey: $env.AIRTABLE_API_KEY}).base($env.AIRTABLE_BASE_ID);\n\ntry {\n  const records = await base('processed_tweets').select({\n    filterByFormula: `{tweet_id} = '${tweetId}'`,\n    maxRecords: 1\n  }).firstPage();\n  \n  if (records.length > 0) {\n    return [{ json: { is_duplicate: true, tweet_id: tweetId } }];\n  } else {\n    return [{ json: { is_duplicate: false, tweet_id: tweetId, tweet_data: $input.item.json } }];\n  }\n} catch (error) {\n  return [{ json: { is_duplicate: false, tweet_id: tweetId, tweet_data: $input.item.json } }];\n}"
+      },
+      "id": "duplicate-check-function",
+      "name": "Duplicate Check Function",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        650,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-not-duplicate",
+              "leftValue": "={{ $json.is_duplicate }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-duplicates",
+      "name": "Filter Duplicates",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "gpt4",
+        "modelId": "gpt-4",
+        "prompt": "=You are analyzing tweets for Kalpi AI, a wealth-tech startup building portfolio analytics for wealth managers, RIAs, and PMS founders.\n\nAnalyze this tweet and determine if it's worth responding to. Consider:\n- Is it relevant to wealth management, investing, or fintech?\n- Does it come from a high-value account (PMS founder, RIA, wealth-tech founder, VC)?\n- Is it asking a question or sharing insights that Kalpi can add value to?\n- Is it professional content (not personal updates, spam, or irrelevant)?\n\nTweet: {{ $json.tweet_data.text }}\nAuthor: {{ $json.tweet_data.username }}\n\nRespond with JSON format:\n{\n  \"is_relevant\": true/false,\n  \"relevance_score\": 0-10,\n  \"reason\": \"brief explanation\",\n  \"account_tier\": 1/2/3,\n  \"content_type\": \"personal/professional/technical/opinion\"\n}"
+      },
+      "id": "ai-relevance-filter",
+      "name": "AI Relevance Filter",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [
+        1050,
+        300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-relevant",
+              "leftValue": "={{ $json.is_relevant }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-relevant",
+      "name": "Filter Relevant Tweets",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "gpt4",
+        "modelId": "gpt-4",
+        "prompt": "=You are generating Twitter replies for Kalpi AI, a wealth-tech startup. Generate 3 distinct response options for this tweet.\n\nTweet: {{ $(\"Fetch Tweets\").item.json.text }}\nAuthor: {{ $(\"Fetch Tweets\").item.json.username }}\n\nGenerate 3 responses:\n\n1. INSIGHT: Demonstrate expertise - Add a unique viewpoint or strategic insight about wealth management, portfolio analytics, or investing.\n\n2. CONTRARIAN: Stand out in the feed - Offer a thoughtful counterpoint or different perspective that adds value.\n\n3. CONVERSATION STARTER: Build relationship - Ask a thoughtful question or share a relatable experience to start a dialogue.\n\nGuidelines:\n- Professional tone suitable for wealth managers, RIAs, PMS founders\n- Under 280 characters each\n- No hashtags unless relevant\n- Authentic and conversational\n- Add value, don't just agree\n\nRespond with JSON format:\n{\n  \"insight\": \"response text\",\n  \"contrarian\": \"response text\",\n  \"conversation_starter\": \"response text\"\n}"
+      },
+      "id": "generate-responses",
+      "name": "Generate 3 Responses",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [
+        1450,
+        300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "={{ $env.SLACK_APPROVAL_CHANNEL }}",
+        "text": "=🐦 New Tweet from @{{ $(\"Fetch Tweets\").item.json.username }}\n\n*Tweet:* {{ $(\"Fetch Tweets\").item.json.text }}\n\n*AI Analysis:* Relevance Score: {{ $(\"AI Relevance Filter\").item.json.relevance_score }}/10 | Tier: {{ $(\"AI Relevance Filter\").item.json.account_tier }}\n\n*Generated Responses:*\n\n1️⃣ **Insight:**\n{{ $json.insight }}\n\n2️⃣ **Contrarian:**\n{{ $json.contrarian }}\n\n3️⃣ **Conversation Starter:**\n{{ $json.conversation_starter }}\n\n*Tweet URL:* https://twitter.com/{{ $(\"Fetch Tweets\").item.json.username }}/status/{{ $(\"Fetch Tweets\").item.json.id }}\n\n*Reply with:* `approve 1`, `approve 2`, `approve 3`, or `reject`",
+        "otherOptions": {}
+      },
+      "id": "slack-notification",
+      "name": "Send to Slack for Approval",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        1650,
+        300
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "slack-credentials",
+          "name": "Slack API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "={{ $env.SLACK_APPROVAL_CHANNEL }}",
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        }
+      },
+      "id": "slack-trigger",
+      "name": "Wait for Slack Response",
+      "type": "n8n-nodes-base.slackTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        1850,
+        300
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "slack-credentials",
+          "name": "Slack API"
+        }
+      },
+      "webhookId": "slack-approval-webhook",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 10000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Slack response\nconst text = $input.item.json.text.toLowerCase();\nlet selectedOption = null;\nlet action = null;\n\nif (text.includes('approve 1')) {\n  selectedOption = 'insight';\n  action = 'approve';\n} else if (text.includes('approve 2')) {\n  selectedOption = 'contrarian';\n  action = 'approve';\n} else if (text.includes('approve 3')) {\n  selectedOption = 'conversation_starter';\n  action = 'approve';\n} else if (text.includes('reject')) {\n  action = 'reject';\n} else {\n  action = 'invalid';\n}\n\nconst responses = $('Generate 3 Responses').item.json;\nconst approvedResponse = action === 'approve' ? responses[selectedOption] : null;\nconst tweetData = $('Fetch Tweets').item.json;\nconst aiAnalysis = $('AI Relevance Filter').item.json;\n\nreturn [{\n  json: {\n    action,\n    selectedOption,\n    approvedResponse,\n    tweetId: tweetData.id,\n    tweetAuthor: tweetData.username,\n    tweetText: tweetData.text,\n    allResponses: responses,\n    relevanceScore: aiAnalysis.relevance_score,\n    accountTier: aiAnalysis.account_tier,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "parse-slack-response",
+      "name": "Parse Slack Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-approve",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-approval",
+      "name": "Check Approval Decision",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "post",
+        "resource": "tweet",
+        "text": "={{ $json.approvedResponse }}",
+        "replyTo": "={{ $json.tweetId }}"
+      },
+      "id": "post-response",
+      "name": "Post Response to X",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 1,
+      "position": [
+        2450,
+        200
+      ],
+      "credentials": {
+        "twitterApi": {
+          "id": "twitter-credentials",
+          "name": "Twitter API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "processed_tweets",
+        "data": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "tweet_id": "={{ $('Parse Slack Response').item.json.tweetId }}",
+            "tweet_author": "={{ $('Parse Slack Response').item.json.tweetAuthor }}",
+            "tweet_text": "={{ $('Parse Slack Response').item.json.tweetText }}",
+            "relevance_score": "={{ $('Parse Slack Response').item.json.relevanceScore }}",
+            "account_tier": "={{ $('Parse Slack Response').item.json.accountTier }}",
+            "generated_responses": "={{ JSON.stringify($('Parse Slack Response').item.json.allResponses) }}",
+            "approved_response": "={{ $('Parse Slack Response').item.json.approvedResponse }}",
+            "action": "={{ $('Parse Slack Response').item.json.action }}",
+            "selected_option": "={{ $('Parse Slack Response').item.json.selectedOption }}",
+            "processed_at": "={{ $('Parse Slack Response').item.json.timestamp }}",
+            "status": "posted"
+          }
+        }
+      },
+      "id": "log-posted",
+      "name": "Log Posted Response",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        2650,
+        200
+      ],
+      "credentials": {
+        "airtableApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "processed_tweets",
+        "data": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "tweet_id": "={{ $('Parse Slack Response').item.json.tweetId }}",
+            "tweet_author": "={{ $('Parse Slack Response').item.json.tweetAuthor }}",
+            "tweet_text": "={{ $('Parse Slack Response').item.json.tweetText }}",
+            "relevance_score": "={{ $('Parse Slack Response').item.json.relevanceScore }}",
+            "account_tier": "={{ $('Parse Slack Response').item.json.accountTier }}",
+            "generated_responses": "={{ JSON.stringify($('Parse Slack Response').item.json.allResponses) }}",
+            "approved_response": "={{ $('Parse Slack Response').item.json.approvedResponse }}",
+            "action": "={{ $('Parse Slack Response').item.json.action }}",
+            "selected_option": "={{ $('Parse Slack Response').item.json.selectedOption }}",
+            "processed_at": "={{ $('Parse Slack Response').item.json.timestamp }}",
+            "status": "rejected"
+          }
+        }
+      },
+      "id": "log-rejected",
+      "name": "Log Rejected Response",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        2450,
+        400
+      ],
+      "credentials": {
+        "airtableApi": {
+          "id": "airtable-credentials",
+          "name": "Airtable API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "={{ $env.SLACK_APPROVAL_CHANNEL }}",
+        "text": "=✅ Response posted successfully!\n\n*Tweet:* https://twitter.com/{{ $('Parse Slack Response').item.json.tweetAuthor }}/status/{{ $('Parse Slack Response').item.json.tweetId }}\n\n*Response:* {{ $('Parse Slack Response').item.json.approvedResponse }}",
+        "otherOptions": {}
+      },
+      "id": "slack-confirmation",
+      "name": "Send Confirmation to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [
+        2850,
+        200
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "slack-credentials",
+          "name": "Slack API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Tweets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Tweets": {
+      "main": [
+        [
+          {
+            "node": "Check for Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Duplicate Check Function",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate Check Function": {
+      "main": [
+        [
+          {
+            "node": "Filter Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Duplicates": {
+      "main": [
+        [
+          {
+            "node": "AI Relevance Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Relevance Filter": {
+      "main": [
+        [
+          {
+            "node": "Filter Relevant Tweets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Relevant Tweets": {
+      "main": [
+        [
+          {
+            "node": "Generate 3 Responses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate 3 Responses": {
+      "main": [
+        [
+          {
+            "node": "Send to Slack for Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Slack for Approval": {
+      "main": [
+        [
+          {
+            "node": "Wait for Slack Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Slack Response": {
+      "main": [
+        [
+          {
+            "node": "Parse Slack Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Slack Response": {
+      "main": [
+        [
+          {
+            "node": "Check Approval Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Approval Decision": {
+      "main": [
+        [
+          {
+            "node": "Post Response to X",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Rejected Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Response to X": {
+      "main": [
+        [
+          {
+            "node": "Log Posted Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Posted Response": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-06-12T06:10:00.000Z",
+  "versionId": "1"
+}

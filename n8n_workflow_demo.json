@@ -1,0 +1,199 @@
+{
+  "name": "Kalpi AI Demo Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "demo-1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "tweet_text",
+              "value": "SEBI's latest RIA regulations may fundamentally change how independent wealth managers scale in India."
+            },
+            {
+              "name": "author",
+              "value": "Sample Finance Creator"
+            }
+          ],
+          "number": [
+            {
+              "name": "followers",
+              "value": 25000
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "demo-2",
+      "name": "Sample Tweet",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a finance content relevance classifier."
+            },
+            {
+              "role": "user",
+              "content": "Tweet:\n{{ $json.tweet_text }}\n\nDetermine whether the tweet is relevant to:\n- Wealth managers\n- RIAs\n- PMS founders\n- Fintech founders\n- Investors\n\nReturn JSON only:\n{\n  \"relevant\": true,\n  \"reason\": \"...\"\n}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "demo-3",
+      "name": "AI Relevance Filter",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.2,
+      "position": [650, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai_credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are Kalpi AI."
+            },
+            {
+              "role": "user",
+              "content": "Tweet:\n{{ $json.tweet_text }}\n\nGenerate:\n1. Insight Response\n2. Contrarian Response\n3. Conversation Starter\n\nRequirements:\n- Professional\n- Finance-focused\n- Under 280 characters\n- No emojis\n\nReturn JSON only:\n{\n  \"insight\":\"...\",\n  \"contrarian\":\"...\",\n  \"conversation_starter\":\"...\"\n}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "demo-4",
+      "name": "Generate 3 Responses",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.2,
+      "position": [850, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai_credentials",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "approved_response",
+              "value": "={{ JSON.parse($json.message.content).insight }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "demo-5",
+      "name": "Mock Approval",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  posted_response: $json.approved_response,\n  status: \"Posted Successfully\"\n}];"
+      },
+      "id": "demo-6",
+      "name": "Mock Post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sample Tweet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample Tweet": {
+      "main": [
+        [
+          {
+            "node": "AI Relevance Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Relevance Filter": {
+      "main": [
+        [
+          {
+            "node": "Generate 3 Responses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate 3 Responses": {
+      "main": [
+        [
+          {
+            "node": "Mock Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock Approval": {
+      "main": [
+        [
+          {
+            "node": "Mock Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-06-12T18:30:00.000Z",
+  "versionId": "1"
+}
